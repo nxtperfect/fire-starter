@@ -1,0 +1,15 @@
+name = "Simple Python" # name of a template
+# project name is asked before creation
+create_in_place = false # whether a seperate folder should be created inside given path
+# default is false, will ask for project name
+
+[project] # structure of the project
+files = [
+  'src/main.py',
+  'README.md',
+  '.gitignore/',
+  'tests/test_main.py'
+]
+
+[license] # (Optional) Creates LICENSE file at the root of the project
+type = "MIT" # MIT or GPL currently supported
