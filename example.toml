@@ -3,8 +3,7 @@ name = "Simple Python" # name of a template
 create_in_place = false # whether a seperate folder should be created inside given path
 # default is false, will ask for project name
 
-[project] # structure of the project
-files = [
+files = [ # structure of the project
   'src/main.py',
   'README.md',
   '.gitignore/',
