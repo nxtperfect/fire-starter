@@ -15,6 +15,7 @@ struct Config {
 #[derive(Deserialize)]
 struct Files {
     files: Vec<String>,
+    _rest: Option<Box<Files>>,
 }
 
 #[derive(Deserialize)]
@@ -23,18 +24,19 @@ struct License {
     license_type: String,
 }
 
-const CONFIG_PATH: &Path = Path::new("~/.config/fire-starter");
+const STR_CONFIG_PATH: &str = "~/.config/fire-starter";
 
 fn main() {
     println!("Hello, world!");
-    if CONFIG_PATH.exists() == true {
+    let config_path: &Path = Path::new(STR_CONFIG_PATH);
+    if config_path.exists() == true {
         todo!();
     }
 
-    if CONFIG_PATH.exists() == false {
+    if config_path.exists() == false {
         println!("Create default configs in ~/.config/fire-starter ?");
         println!("Getting to work!");
-        let result = create_dir_all(CONFIG_PATH);
+        let result = create_dir_all(config_path);
         if result.is_err() {
             println!("Error creating director {}", result.unwrap_err());
         }
@@ -51,7 +53,8 @@ fn create_project(working_path: &Path, preset: &str) {
     // TODO: read toml file
     // then create files based on the config there
     // but what's the valid toml?
-    let config_file = Path::new("~/.config/fire-starter/").join(format!("{preset}.toml"));
+    let config_path: &Path = Path::new(STR_CONFIG_PATH);
+    let config_file = config_path.join(format!("{preset}.toml"));
     if config_file.exists() == false {
         panic!(
             "Preset {} doesn't exist in config directory, tried {}",
@@ -68,43 +71,56 @@ fn create_project(working_path: &Path, preset: &str) {
         ""
     };
 
-    if config.create_in_place == Some(true) {
-        let _file = File::create(working_path.join(path));
+    if config.name == "licenses" {
+        panic!("Illegal project name {}", config.name);
+    }
 
-        if _file.is_err() {
+    if config.create_in_place == Some(true) {
+        let _dir = fs::create_dir(working_path.join(path));
+
+        if _dir.is_err() {
             panic!(
-                "Couldn't create file folder in {}",
+                "Couldn't create directory in {}",
                 working_path.to_str().unwrap()
             );
         }
     }
+
     let current_working_path = working_path.join(path);
     for file in config.project.files {
         println!("{}", file);
-        let _t = file.split(".").collect();
-        if _t.get(0) != "" {
-            // it's not .gitignore
-            // so it's probably src/main.py
-            // so now i need to join last two elements
-            // and create dir + file
+        if file == ".gitignore" {
+            if let Err(e) = fs::copy(
+                current_working_path.join(".gitignore"),
+                config_path.join(&config.name).join(".gitignore"),
+            ) {
+                println!("Failed to copy gitignore: {}", e);
+            }
+            continue;
         }
-        // for directories .gitignore/ it'll end up as ['.gitignore', '']
-        // which is easy to parse
-        //
-        // for files like src/main.py, it'd be ['src', 'main.py']
-        // so i can always check for extension to know i guess
-        // if '.' is there then it's a file
-        if dirs.contains('') {}
-        fs::create_dir_all(file);
+
+        if current_working_path.join(&file).exists() {
+            if let Err(e) = fs::copy(
+                current_working_path.join(&file),
+                config_path.join(&config.name).join(&file),
+            ) {
+                println!("Failed to copy {}: {}", file, e);
+            }
+            continue;
+        }
+
+        if let Err(e) = File::create_new(current_working_path.join(&file)) {
+            println!("Failed to create {}: {}", file, e)
+        }
     }
 
     match config.license {
         Some(license) => {
             if let Err(e) = fs::copy(
                 current_working_path.join("LICENSE"),
-                CONFIG_PATH.join("licenses").join(&license.license_type),
+                config_path.join("licenses").join(&license.license_type),
             ) {
-                println!("Failed to create license file: {}", e);
+                println!("Failed to copy license file: {}", e);
             }
         }
         _ => {}
