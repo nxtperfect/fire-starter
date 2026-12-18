@@ -1,61 +1,134 @@
 use serde::Deserialize;
 use std::{
+    collections::HashMap,
     fs::{self, create_dir_all, File},
-    path::Path,
+    path::PathBuf,
 };
 
 #[derive(Deserialize)]
 struct Config {
     name: String,
     create_in_place: Option<bool>,
-    project: Files,
+    project: Project,
     license: Option<License>,
 }
 
 #[derive(Deserialize)]
-struct Files {
+struct Project {
+    #[serde(flatten)]
+    directories: Directory,
+}
+
+#[derive(Deserialize)]
+struct Directory {
     files: Vec<String>,
-    _rest: Option<Box<Files>>,
+    #[serde(flatten)]
+    directories: HashMap<String, Directory>,
 }
 
 #[derive(Deserialize)]
 struct License {
     #[serde(rename = "type")]
+    // license_type: LicenseType,
     license_type: String,
 }
 
-const STR_CONFIG_PATH: &str = "~/.config/fire-starter";
+// #[derive(Deserialize)]
+// enum LicenseType {
+//     MIT,
+//     GPL,
+// }
 
 fn main() {
-    println!("Hello, world!");
-    let config_path: &Path = Path::new(STR_CONFIG_PATH);
-    if config_path.exists() == true {
-        todo!();
+    let raw_config_path = shellexpand::full("${XDG_CONFIG_HOME:-~/.config}/fire-starter")
+        .expect("Either $XDG_CONFIG_HOME or ~/.config should exist");
+    let config_path = PathBuf::from(raw_config_path.as_ref());
+
+    if !config_path.exists() {
+        first_time_setup(&config_path);
     }
 
-    if config_path.exists() == false {
-        println!("Create default configs in ~/.config/fire-starter ?");
-        println!("Getting to work!");
-        let result = create_dir_all(config_path);
-        if result.is_err() {
-            println!("Error creating director {}", result.unwrap_err());
-        }
+    create_project(config_path, "example");
+}
+
+fn first_time_setup(config_path: &PathBuf) {
+    println!("Creating default configs in {}", &config_path.display());
+    create_dir_all(&config_path).expect("Error creating config path");
+
+    if let Err(e) = fs::copy("example.toml", config_path.join("example.toml")) {
+        panic!("Couldn't create example template: {}", e);
+    }
+
+    if !config_path.join("example.toml").exists() {
+        panic!("Example.toml doesn't exist")
+    }
+
+    if !config_path.join("licenses").exists() {
+        let _ = fs::create_dir_all(config_path.join("licenses"));
+    }
+
+    if let Err(e) = fs::copy("licenses/MIT", config_path.join("licenses").join("MIT")) {
+        panic!("Couldn't create example license: {}", e);
+    }
+
+    if !config_path.join("licenses/MIT").exists() {
+        panic!("licenses/MIT doesn't exist");
     }
 }
 
-fn create_project(working_path: &Path, preset: &str) {
-    // Copy files from .config preset?
-    // but how do i know when to use preset vs when to use
-    // custom config?
-    // but i always have presets in config directory
-    // and if it's custom, then you just add it to the dotfiles
-    //
-    // TODO: read toml file
-    // then create files based on the config there
-    // but what's the valid toml?
-    let config_path: &Path = Path::new(STR_CONFIG_PATH);
+fn create_project(config_path: PathBuf, preset: &str) {
+    let working_path = get_working_path();
+
+    let config = get_config(&config_path, preset);
+
+    let path = if config.create_in_place.unwrap_or(false) {
+        PathBuf::from(".")
+    } else {
+        PathBuf::from(&config.name)
+    };
+
+    if config.name == "licenses" {
+        panic!("Illegal project name {}", config.name);
+    }
+
+    let project_path = working_path.join(&path);
+
+    if project_path.exists() {
+        panic!(
+            "Project directory already exists: {}",
+            &project_path.display()
+        );
+    }
+
+    if let Err(e) = fs::create_dir(project_path) {
+        panic!(
+            "Couldn't create directory in {}: {}",
+            working_path.to_str().unwrap(),
+            e
+        );
+    };
+
+    let current_working_path = working_path.join(path);
+
+    if let Some(license) = config.license {
+        copy_license(&config_path, &current_working_path, license);
+    }
+
+    create_folder_structure(
+        &config.project.directories,
+        &config_path,
+        &config.name,
+        current_working_path,
+    );
+}
+
+fn get_working_path() -> PathBuf {
+    std::env::current_dir().expect("failed to get current directory")
+}
+
+fn get_config(config_path: &PathBuf, preset: &str) -> Config {
     let config_file = config_path.join(format!("{preset}.toml"));
-    if config_file.exists() == false {
+    if !config_file.exists() {
         panic!(
             "Preset {} doesn't exist in config directory, tried {}",
             preset,
@@ -64,46 +137,36 @@ fn create_project(working_path: &Path, preset: &str) {
     }
     let config_file_data =
         fs::read_to_string(config_file).expect("Should be able to read preset file");
-    let config: Config = toml::from_str(&config_file_data).unwrap();
-    let path = if config.create_in_place == Some(true) {
-        &config.name
-    } else {
-        ""
-    };
+    toml::from_str(&config_file_data).unwrap()
+}
 
-    if config.name == "licenses" {
-        panic!("Illegal project name {}", config.name);
+fn copy_license(config_path: &PathBuf, current_working_path: &PathBuf, license: License) {
+    let licenses_path = config_path.join("licenses");
+
+    fs::create_dir_all(&licenses_path).expect("Failed to create licenses");
+
+    if let Err(e) = fs::copy(
+        // licenses_path.join(&license.license_type),
+        licenses_path.join(&license.license_type),
+        current_working_path.join("LICENSE"),
+    ) {
+        println!("Failed to copy license file: {}", e);
     }
+}
 
-    if config.create_in_place == Some(true) {
-        let _dir = fs::create_dir(working_path.join(path));
-
-        if _dir.is_err() {
-            panic!(
-                "Couldn't create directory in {}",
-                working_path.to_str().unwrap()
-            );
-        }
-    }
-
-    let current_working_path = working_path.join(path);
-    for file in config.project.files {
+fn create_folder_structure(
+    root: &Directory,
+    config_path: &PathBuf,
+    config_name: &str,
+    current_working_path: PathBuf,
+) {
+    for file in &root.files {
         println!("{}", file);
-        if file == ".gitignore" {
-            if let Err(e) = fs::copy(
-                current_working_path.join(".gitignore"),
-                config_path.join(&config.name).join(".gitignore"),
-            ) {
-                println!("Failed to copy gitignore: {}", e);
-            }
-            continue;
-        }
 
-        if current_working_path.join(&file).exists() {
-            if let Err(e) = fs::copy(
-                current_working_path.join(&file),
-                config_path.join(&config.name).join(&file),
-            ) {
+        if config_path.join(&config_name).join(&file).exists() {
+            let source = config_path.join(&config_name).join(&file);
+            let destination = current_working_path.join(&file);
+            if let Err(e) = fs::copy(&source, &destination) {
                 println!("Failed to copy {}: {}", file, e);
             }
             continue;
@@ -114,16 +177,17 @@ fn create_project(working_path: &Path, preset: &str) {
         }
     }
 
-    match config.license {
-        Some(license) => {
-            if let Err(e) = fs::copy(
-                current_working_path.join("LICENSE"),
-                config_path.join("licenses").join(&license.license_type),
-            ) {
-                println!("Failed to copy license file: {}", e);
-            }
+    for (name, directory) in &root.directories {
+        if name != "root" {
+            fs::create_dir_all(&current_working_path.join(&name))
+                .expect("Failed to create directory");
         }
-        _ => {}
+        create_folder_structure(
+            &directory,
+            &config_path,
+            &config_name,
+            current_working_path.join(name),
+        );
     }
 }
 
@@ -131,14 +195,34 @@ fn create_project(working_path: &Path, preset: &str) {
 mod tests {
     // Note this useful idiom: importing names from outer (for mod tests) scope.
     use super::*;
-    // #[test]
-    // #[should_panic = "Can't create folder in root without superuser permissions!"]
-    // fn test_create_folder_in_wd() {
-    //     create_folder("/");
-    // }
 
     #[test]
     fn test_creates_dotconfig() {
-        assert_eq!(Path::new("~/.config/fire-starter").exists(), true);
+        main();
+        let raw_config_path = shellexpand::full("${XDG_CONFIG_HOME:-~/.config}/fire-starter")
+            .expect("Either $XDG_CONFIG_HOME or ~/.config should exist");
+        let config_path = PathBuf::from(raw_config_path.as_ref());
+        assert_eq!(config_path.exists(), true);
+        let _ = fs::remove_dir_all("/home/nxtperfect/.config/fire-starter");
+    }
+
+    #[test]
+    fn test_copies_example_toml() {
+        main();
+        let raw_config_path = shellexpand::full("${XDG_CONFIG_HOME:-~/.config}/fire-starter")
+            .expect("Either $XDG_CONFIG_HOME or ~/.config should exist");
+        let config_path = PathBuf::from(raw_config_path.as_ref());
+        assert_eq!(config_path.join("example.toml").exists(), true);
+        let _ = fs::remove_dir_all("/home/nxtperfect/.config/fire-starter");
+    }
+
+    #[test]
+    fn test_creates_example_preset() {
+        main();
+        let raw_config_path = shellexpand::full("${XDG_CONFIG_HOME:-~/.config}/fire-starter")
+            .expect("Either $XDG_CONFIG_HOME or ~/.config should exist");
+        let config_path = PathBuf::from(raw_config_path.as_ref());
+        assert_eq!(config_path.join("src").exists(), true);
+        let _ = fs::remove_dir_all("/home/nxtperfect/.config/fire-starter");
     }
 }
