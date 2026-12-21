@@ -12,16 +12,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install Rust
-          run: |
+        run: |
           curl https://sh.rustup.rs -sSf | sh -s -- -y --profile minimal
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
       - name: Check Rust installation
-        run: |
-          rustc --version && cargo --version
-    - name: Cache Rust dependencies
-      uses: Swatinem/rust-cache@v2
-    - name: Run tests
-      run: cargo test --verbose
-    - name: Build
-      run: cargo build --verbose
+        run: rustc --version && cargo --version
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+      - name: Run tests
+        run: cargo test --verbose
+      - name: Build
+        run: cargo build --verbose
