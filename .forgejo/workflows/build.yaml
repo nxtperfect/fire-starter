@@ -17,7 +17,7 @@ jobs:
     steps:
     - uses: actions/checkout@v4
     - name: Install Rust
-    - uses: wackbyte/rust-toolchain@trunk
+      uses: wackbyte/rust-toolchain@trunk
       with:
         toolchain: stable
     - name: Cache Rust dependencies
