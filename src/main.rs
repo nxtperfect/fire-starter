@@ -1,9 +1,18 @@
+use clap::Parser;
 use serde::Deserialize;
+use shellexpand::full;
 use std::{
     collections::HashMap,
     fs::{self, create_dir_all, File},
     path::PathBuf,
 };
+
+#[derive(Parser)]
+#[command(version)]
+struct Args {
+    #[arg(short, long)]
+    preset: String,
+}
 
 #[derive(Deserialize)]
 struct Config {
@@ -33,14 +42,8 @@ struct License {
     license_type: String,
 }
 
-// #[derive(Deserialize)]
-// enum LicenseType {
-//     MIT,
-//     GPL,
-// }
-
 fn main() {
-    let raw_config_path = shellexpand::full("${XDG_CONFIG_HOME:-~/.config}/fire-starter")
+    let raw_config_path = full("${XDG_CONFIG_HOME:-~/.config}/fire-starter")
         .expect("Either $XDG_CONFIG_HOME or ~/.config should exist");
     let config_path = PathBuf::from(raw_config_path.as_ref());
 
@@ -48,7 +51,9 @@ fn main() {
         first_time_setup(&config_path);
     }
 
-    create_project(config_path, "example");
+    let args = Args::parse();
+
+    create_project(config_path, &args.preset);
 }
 
 fn first_time_setup(config_path: &PathBuf) {
@@ -77,14 +82,21 @@ fn first_time_setup(config_path: &PathBuf) {
 }
 
 fn create_project(config_path: PathBuf, preset: &str) {
-    let working_path = get_working_path();
-
     let config = get_config(&config_path, preset);
+
+    let working_path = get_working_path(&config.create_in_place.unwrap_or(false));
 
     let path = if config.create_in_place.unwrap_or(false) {
         PathBuf::from(".")
     } else {
-        PathBuf::from(&config.name)
+        // TODO: Ask for project name
+        println!("Project name: ");
+        let mut project_name = String::new();
+        std::io::stdin()
+            .read_line(&mut project_name)
+            .expect("Failed to read project name from input");
+        let project_name = project_name.trim();
+        PathBuf::from(project_name)
     };
 
     if config.name == "licenses" {
@@ -122,8 +134,20 @@ fn create_project(config_path: PathBuf, preset: &str) {
     );
 }
 
-fn get_working_path() -> PathBuf {
-    std::env::current_dir().expect("failed to get current directory")
+fn get_working_path(create_in_place: &bool) -> PathBuf {
+    if *create_in_place {
+        std::env::current_dir().expect("failed to get current directory")
+    } else {
+        println!("Project path: ");
+        let mut project_path = String::new();
+        std::io::stdin()
+            .read_line(&mut project_path)
+            .expect("Failed to read project path from input");
+        let project_path = project_path.trim();
+        let project_path = full(project_path).expect("Failed to expand project path env variables");
+        println!("{}", PathBuf::from(project_path.as_ref()).display());
+        PathBuf::from(project_path.as_ref())
+    }
 }
 
 fn get_config(config_path: &PathBuf, preset: &str) -> Config {
@@ -199,7 +223,7 @@ mod tests {
     #[test]
     fn test_creates_dotconfig() {
         main();
-        let raw_config_path = shellexpand::full("${XDG_CONFIG_HOME:-~/.config}/fire-starter")
+        let raw_config_path = full("${XDG_CONFIG_HOME:-~/.config}/fire-starter")
             .expect("Either $XDG_CONFIG_HOME or ~/.config should exist");
         let config_path = PathBuf::from(raw_config_path.as_ref());
         assert_eq!(config_path.exists(), true);
@@ -209,7 +233,7 @@ mod tests {
     #[test]
     fn test_copies_example_toml() {
         main();
-        let raw_config_path = shellexpand::full("${XDG_CONFIG_HOME:-~/.config}/fire-starter")
+        let raw_config_path = full("${XDG_CONFIG_HOME:-~/.config}/fire-starter")
             .expect("Either $XDG_CONFIG_HOME or ~/.config should exist");
         let config_path = PathBuf::from(raw_config_path.as_ref());
         assert_eq!(config_path.join("example.toml").exists(), true);
@@ -219,7 +243,7 @@ mod tests {
     #[test]
     fn test_creates_example_preset() {
         main();
-        let raw_config_path = shellexpand::full("${XDG_CONFIG_HOME:-~/.config}/fire-starter")
+        let raw_config_path = full("${XDG_CONFIG_HOME:-~/.config}/fire-starter")
             .expect("Either $XDG_CONFIG_HOME or ~/.config should exist");
         let config_path = PathBuf::from(raw_config_path.as_ref());
         assert_eq!(config_path.join("src").exists(), true);
